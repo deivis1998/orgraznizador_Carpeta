@@ -39,6 +39,16 @@ pyinstaller --clean --noconfirm OrganizadorWindows.spec
 
 El ejecutable independiente se genera en `dist\OrganizadorWindows.exe`; no requiere que Python esté instalado en el equipo destino. El archivo `.spec` utiliza el icono personalizado de `assets\organizador.ico`. Para compilar el instalador opcional, abra `installer.iss` con Inno Setup después de generar el ejecutable.
 
+## Instalar desde PowerShell
+
+En PowerShell, puedes instalar y abrir la versión publicada ejecutando:
+
+```powershell
+irm https://raw.githubusercontent.com/deivis1998/orgraznizador_Carpeta/main/install.ps1 | iex
+```
+
+El script descarga el ejecutable a `%LOCALAPPDATA%\Programs\OrganizadorWindows`, comprueba su SHA-256 antes de instalarlo, agrega esa carpeta al `PATH` del usuario y abre la aplicación. Después, puedes iniciarla desde PowerShell con `organizador`. No requiere permisos de administrador. Como `irm | iex` ejecuta un script remoto, úsalo solo si confías en el repositorio; también puedes descargar `install.ps1` y revisarlo antes de ejecutarlo.
+
 ## Uso y protecciones
 
 - Seleccione una carpeta o unidad desde **Carpetas vacías**. Solo se listan carpetas sin ningún elemento. La eliminación solicita confirmación y usa `rmdir`, nunca una eliminación recursiva.
