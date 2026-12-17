@@ -45,13 +45,15 @@ class FileServiceTests(unittest.TestCase):
         source_file.write_text("report", encoding="utf-8")
         timestamp = datetime(2024, 5, 1).timestamp()
         os.utime(source_file, (timestamp, timestamp))
-        existing = self.source / "2024" / "Documentos"
+        existing = self.source / "2024" / "05 - Mayo" / "Documentos"
         existing.mkdir(parents=True)
         (existing / "report.txt").write_text("existing", encoding="utf-8")
 
         result = self.service.preview_organization(self.source, "Modificación", True)
 
         self.assertEqual(len(result["items"]), 1)
+        self.assertEqual(result["items"][0]["year"], "2024")
+        self.assertEqual(result["items"][0]["month"], "05 - Mayo")
         self.assertEqual(Path(result["items"][0]["destination"]), (existing / "report (2).txt").resolve())
         self.assertTrue(source_file.exists())
 
@@ -76,6 +78,32 @@ class FileServiceTests(unittest.TestCase):
         self.assertFalse(destination.exists())
         self.assertEqual(source_file.read_bytes(), b"image-data")
 
+    def test_latest_undoable_organization_skips_fully_undone_operations(self):
+        first = self.source / "first.txt"
+        first.write_text("first", encoding="utf-8")
+        first_preview = self.service.preview_organization(self.source, by_type=False)
+        self.service.organize(first_preview["items"])
+        first_operation = self.service.history()[0]
+
+        second = self.source / "second.txt"
+        second.write_text("second", encoding="utf-8")
+        second_preview = self.service.preview_organization(self.source, by_type=False)
+        second_item = next(
+            item for item in second_preview["items"] if Path(item["source"]).name == second.name
+        )
+        self.service.organize([second_item])
+        second_operation = self.service.history()[0]
+
+        self.assertEqual(
+            self.service.latest_undoable_operation("files_organized")["id"],
+            second_operation["id"],
+        )
+        self.service.undo_operation(second_operation["id"])
+        self.assertEqual(
+            self.service.latest_undoable_operation("files_organized")["id"],
+            first_operation["id"],
+        )
+
     def test_backup_cannot_be_created_inside_source(self):
         source_file = self.source / "file.txt"
         source_file.write_text("content", encoding="utf-8")
@@ -95,6 +123,22 @@ class FileServiceTests(unittest.TestCase):
         result = self.service.search_files(cloud_root, name="recuerdo")
 
         self.assertEqual([item["path"] for item in result["items"]], [str(cloud_file.resolve())])
+        self.assertFalse(result["errors"])
+
+    def test_windows_shortcuts_and_cloud_internal_links_are_skipped(self):
+        cloud_root = self.root / "Google Drive - Mi unidad"
+        cloud_root.mkdir()
+        shortcut = cloud_root / "Acceso directo.lnk"
+        shortcut.write_bytes(b"shortcut")
+        real_file = cloud_root / "archivo-real.txt"
+        real_file.write_text("real", encoding="utf-8")
+        internal = cloud_root / "shortcut-targets-by-id"
+        internal.mkdir()
+        (internal / "valor.lnk").write_bytes(b"shortcut")
+
+        result = self.service.search_files(cloud_root)
+
+        self.assertEqual([item["path"] for item in result["items"]], [str(real_file.resolve())])
         self.assertFalse(result["errors"])
 
     def test_protected_system_roots_remain_blocked(self):

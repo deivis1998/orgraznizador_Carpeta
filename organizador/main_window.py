@@ -146,8 +146,11 @@ class MainWindow(QMainWindow):
     def _navigate(self, index):
         self.stack.setCurrentIndex(index)
         self.heading.setText(self.page_titles[index])
+        self.clear_history_button.setVisible(index == 5)
         for position, button in enumerate(self.nav_buttons):
             button.setChecked(position == index)
+        if index == 5:
+            self._refresh_history()
 
     @staticmethod
     def _page():
@@ -277,6 +280,10 @@ class MainWindow(QMainWindow):
         self.organize_button = QPushButton("Organizar seleccionados")
         self.organize_button.clicked.connect(self._organize_selected)
         self.organize_button.setEnabled(False)
+        self.undo_organization_button = QPushButton("Deshacer última organización")
+        self.undo_organization_button.setObjectName("secondary")
+        self.undo_organization_button.clicked.connect(self._undo_last_organization)
+        self.undo_organization_button.setEnabled(False)
         select_all = QPushButton("Seleccionar todos")
         select_all.setObjectName("secondary")
         select_all.clicked.connect(lambda: self._set_checks(self.organizer_table, True))
@@ -287,6 +294,7 @@ class MainWindow(QMainWindow):
         buttons.addWidget(select_all)
         buttons.addWidget(select_none)
         buttons.addWidget(self.organize_button)
+        buttons.addWidget(self.undo_organization_button)
         buttons.addStretch()
         layout.addLayout(buttons)
         self.organizer_table = self._table(["Origen", "Destino previsto", "Tamaño"], checkable=True)
@@ -460,9 +468,10 @@ class MainWindow(QMainWindow):
     def _complete_status(self, message, errors):
         self.status.setText(message)
         if errors:
-            shown = "\n".join(errors[:8])
-            if len(errors) > 8:
-                shown += f"\n… y {len(errors) - 8} errores más."
+            unique_errors = list(dict.fromkeys(errors))
+            shown = "\n".join(unique_errors[:8])
+            if len(unique_errors) > 8:
+                shown += f"\n… y {len(unique_errors) - 8} errores distintos más."
             QMessageBox.warning(self, "Avisos de acceso u operación", shown)
 
     def _scan_empty(self):
@@ -700,6 +709,42 @@ class MainWindow(QMainWindow):
         self.organize_button.setEnabled(False)
         self._complete_status(f"Archivos organizados: {len(moved)}.", result["errors"])
 
+    def _undo_last_organization(self):
+        try:
+            operation = self.service.latest_undoable_operation("files_organized")
+        except (OSError, ValueError) as error:
+            QMessageBox.critical(self, "No se pudo leer el historial", str(error))
+            return
+        if not operation:
+            QMessageBox.information(
+                self, "Nada para deshacer",
+                "No hay una organización reciente disponible para deshacer. "
+                "Vaciar el historial también elimina la opción de deshacer.",
+            )
+            self.undo_organization_button.setEnabled(False)
+            return
+        answer = QMessageBox.question(
+            self, "Deshacer última organización",
+            "Los archivos de la última organización se devolverán a sus ubicaciones originales. "
+            "Si el nombre original está ocupado, se usará un nombre alternativo. ¿Continuar?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = self.service.undo_operation(operation["id"])
+        except (OSError, ValueError) as error:
+            QMessageBox.critical(self, "No se pudo deshacer", str(error))
+            return
+        self.preview_items = []
+        self.organizer_table.setRowCount(0)
+        self.organize_button.setEnabled(False)
+        self.stats["analizados"] = 0
+        self._update_metrics()
+        self._refresh_history()
+        self._complete_status(f"Elementos restaurados: {len(result['restored'])}.", result["errors"])
+
     def _parse_date(self, edit, label):
         value = edit.text().strip()
         if not value:
@@ -832,6 +877,8 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "No se pudo leer el historial", str(error))
             return
+        undoable_organization = self.service.latest_undoable_operation("files_organized")
+        self.undo_organization_button.setEnabled(undoable_organization is not None)
         self.history_table.setRowCount(0)
         for record in records:
             row = self.history_table.rowCount()

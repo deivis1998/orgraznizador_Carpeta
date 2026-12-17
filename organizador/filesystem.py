@@ -10,8 +10,27 @@ from pathlib import Path
 
 
 YEAR_FOLDER_NAMES = {"Sin fecha identificada"}
+MONTH_FOLDER_NAMES = {
+    1: "01 - Enero",
+    2: "02 - Febrero",
+    3: "03 - Marzo",
+    4: "04 - Abril",
+    5: "05 - Mayo",
+    6: "06 - Junio",
+    7: "07 - Julio",
+    8: "08 - Agosto",
+    9: "09 - Septiembre",
+    10: "10 - Octubre",
+    11: "11 - Noviembre",
+    12: "12 - Diciembre",
+}
 HIDDEN_ATTRIBUTE = getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 0x2)
 SYSTEM_ATTRIBUTE = getattr(stat, "FILE_ATTRIBUTE_SYSTEM", 0x4)
+REPARSE_POINT_ATTRIBUTE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+WINDOWS_LINK_FOLDER_NAMES = {
+    "shortcut-targets-by-id",
+    "shortcut-targets",
+}
 
 
 def app_data_dir():
@@ -66,6 +85,26 @@ class FileService:
             return False
         return bool(attributes & (HIDDEN_ATTRIBUTE | SYSTEM_ATTRIBUTE))
 
+    @staticmethod
+    def is_windows_link(path):
+        candidate = Path(path)
+        if candidate.suffix.casefold() in {".lnk", ".url"}:
+            return True
+        if candidate.name.casefold() in WINDOWS_LINK_FOLDER_NAMES:
+            return True
+        if candidate.is_symlink():
+            return True
+        isjunction = getattr(os.path, "isjunction", None)
+        if isjunction and isjunction(str(candidate)):
+            return True
+        try:
+            attributes = candidate.stat(follow_symlinks=False).st_file_attributes
+            if candidate.is_dir() and attributes & REPARSE_POINT_ATTRIBUTE:
+                return True
+        except (AttributeError, OSError):
+            pass
+        return False
+
     @classmethod
     def validate_root(cls, root):
         path = cls._resolved(root)
@@ -104,7 +143,7 @@ class FileService:
             filtered = []
             for name in dirs:
                 child = current_path / name
-                if cls.is_hidden_or_system(child) or cls.is_protected_path(child):
+                if cls.is_hidden_or_system(child) or cls.is_protected_path(child) or cls.is_windows_link(child):
                     continue
                 if skip_year_folders and current_path == root and (
                     (len(name) == 4 and name.isdigit()) or name in YEAR_FOLDER_NAMES
@@ -114,7 +153,7 @@ class FileService:
             dirs[:] = filtered
             for name in files:
                 candidate = current_path / name
-                if candidate.is_symlink():
+                if cls.is_windows_link(candidate):
                     continue
                 if cls.is_hidden_or_system(candidate) or cls.is_protected_path(candidate):
                     continue
@@ -140,6 +179,7 @@ class FileService:
                 name for name in dirs
                 if not self.is_hidden_or_system(current_path / name)
                 and not self.is_protected_path(current_path / name)
+                and not self.is_windows_link(current_path / name)
             ]
             has_excluded_directory = len(original_dirs) != len(dirs)
             visited += 1
@@ -172,7 +212,7 @@ class FileService:
             visible_dirs = []
             for name in dirs:
                 candidate = current_path / name
-                if candidate.is_symlink() or self.is_hidden_or_system(candidate) or self.is_protected_path(candidate):
+                if self.is_windows_link(candidate) or self.is_hidden_or_system(candidate) or self.is_protected_path(candidate):
                     continue
                 visible_dirs.append(name)
                 if item_kind == "Solo archivos":
@@ -194,7 +234,7 @@ class FileService:
 
             for name in files:
                 candidate = current_path / name
-                if candidate.is_symlink() or self.is_hidden_or_system(candidate) or self.is_protected_path(candidate):
+                if self.is_windows_link(candidate) or self.is_hidden_or_system(candidate) or self.is_protected_path(candidate):
                     continue
                 if item_kind == "Solo carpetas":
                     continue
@@ -229,7 +269,7 @@ class FileService:
             current_path = Path(current)
             for name in dirs + files:
                 child = current_path / name
-                if child.is_symlink():
+                if cls.is_windows_link(child):
                     problem.append(f"Contiene un enlace simbólico: {child}")
                 elif cls.is_hidden_or_system(child):
                     problem.append(f"Contiene un elemento oculto o del sistema: {child}")
@@ -237,7 +277,7 @@ class FileService:
                     problem.append(f"Contiene una ruta protegida: {child}")
             dirs[:] = [
                 name for name in dirs
-                if not (current_path / name).is_symlink()
+                if not cls.is_windows_link(current_path / name)
                 and not cls.is_hidden_or_system(current_path / name)
                 and not cls.is_protected_path(current_path / name)
             ]
@@ -280,7 +320,7 @@ class FileService:
                 if path == root:
                     errors.append(f"No se permite enviar la carpeta raíz seleccionada a la Papelera: {path}")
                     continue
-                if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+                if self.is_windows_link(path) or any(self.is_windows_link(parent) for parent in path.parents):
                     errors.append(f"Se omitió un enlace simbólico o una ruta redirigida: {path}")
                     continue
                 if self.is_protected_path(path) or self.is_hidden_or_system(path):
@@ -328,10 +368,10 @@ class FileService:
         errors = []
         for value in paths:
             path = Path(value).absolute()
-            if path.is_symlink():
+            if self.is_windows_link(path):
                 errors.append(f"No se eliminó un enlace simbólico: {path}")
                 continue
-            if any(parent.is_symlink() for parent in path.parents):
+            if any(self.is_windows_link(parent) for parent in path.parents):
                 errors.append(f"No se eliminó una ruta bajo un enlace simbólico: {path}")
                 continue
             if self.is_protected_path(path):
@@ -419,8 +459,10 @@ class FileService:
             try:
                 dated = self._file_date(source, date_kind)
                 year = str(dated.year) if dated else "Sin fecha identificada"
+                month = MONTH_FOLDER_NAMES.get(dated.month, "Sin mes identificado") if dated else "Sin mes identificado"
                 category = self._file_category(source) if by_type else None
                 destination_dir = root / year
+                destination_dir /= month
                 if category:
                     destination_dir /= category
                 destination = self._unique_path(destination_dir / source.name, reserved)
@@ -429,6 +471,7 @@ class FileService:
                     "destination": str(destination),
                     "size": source.stat().st_size,
                     "year": year,
+                    "month": month,
                     "category": category or "",
                     "root": str(root),
                 })
@@ -587,6 +630,30 @@ class FileService:
                 except json.JSONDecodeError as error:
                     raise ValueError(f"El historial está dañado en la línea {line_number}: {error}") from error
         return list(reversed(records))
+
+    def latest_undoable_operation(self, action):
+        records = self.history()
+        restored_counts = {}
+        for record in records:
+            operation_id = record.get("undo_of")
+            if record.get("action") == "undo" and operation_id:
+                restored_counts[operation_id] = restored_counts.get(operation_id, 0) + int(
+                    record.get("count", 0)
+                )
+
+        for record in records:
+            if record.get("action") != action or not record.get("manifest"):
+                continue
+            try:
+                operation_id = str(uuid.UUID(str(record.get("id", ""))))
+                expected_count = int(record.get("count", 0))
+            except (ValueError, TypeError, AttributeError):
+                continue
+            if restored_counts.get(operation_id, 0) >= expected_count:
+                continue
+            if (self.manifest_dir / f"{operation_id}.json").is_file():
+                return record
+        return None
 
     def delete_history(self, operation_id=None):
         records = self.history()

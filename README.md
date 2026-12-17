@@ -52,10 +52,10 @@ El script descarga el ejecutable a `%LOCALAPPDATA%\Programs\OrganizadorWindows`,
 ## Uso y protecciones
 
 - Seleccione una carpeta o unidad desde **Carpetas vacías**. Solo se listan carpetas sin ningún elemento. La eliminación solicita confirmación y usa `rmdir`, nunca una eliminación recursiva.
-- En **Organizar archivos**, analice primero; inspeccione y seleccione destinos antes de confirmar. Se mueve el archivo, no se elimina. Se puede organizar por fecha de modificación o creación y, opcionalmente, por categoría. Los nombres repetidos reciben un sufijo y nunca se sobrescriben.
+- En **Organizar archivos**, analice primero; inspeccione y seleccione destinos antes de confirmar. Se mueve el archivo, no se elimina. Se puede organizar por fecha de modificación o creación, creando primero una carpeta por año y luego una carpeta por mes, por ejemplo `2024\05 - Mayo\Documentos`. La separación por categoría es opcional. Los nombres repetidos reciben un sufijo y nunca se sobrescriben.
 - En **Eliminar por fecha**, filtre la búsqueda para mostrar archivos y carpetas, solo archivos o solo carpetas; defina un rango inclusivo, elija fecha de creación o modificación, analice y marque manualmente los elementos. La confirmación envía los elementos a la Papelera de Windows; una carpeta seleccionada incluye todo su contenido aunque los elementos internos tengan otras fechas. No se envían carpetas que contengan elementos ocultos, del sistema o enlaces simbólicos.
 - La copia de seguridad es opcional; su ubicación debe estar fuera de la carpeta de origen.
-- En **Historial**, seleccione una operación y use **Deshacer** para restaurar los archivos o recrear las carpetas vacías. Si el nombre original está ocupado, se usa un nombre alternativo.
+- En **Organizar archivos**, use **Deshacer última organización** para devolver los archivos a sus ubicaciones originales. En **Historial**, también puede seleccionar una operación y usar **Deshacer** para restaurar archivos o recrear carpetas vacías. Si el nombre original está ocupado, se usa un nombre alternativo. Vaciar el historial borra también la opción de deshacer.
 - Carpetas de Windows, de programas instalados, elementos ocultos y elementos de sistema se omiten. Se aceptan las carpetas sincronizadas y unidades montadas de proveedores de nube; las carpetas inaccesibles generan avisos con el error de acceso.
 - Las operaciones se registran localmente en `%LOCALAPPDATA%\OrganizadorWindows`.
 
